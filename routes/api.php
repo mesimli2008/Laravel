@@ -1,12 +1,42 @@
 <?php
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ProductController;
+use App\Http\Controllers\Api\ProjectController;
+use App\Http\Controllers\Api\TaskController;
+use App\Http\Controllers\Api\UserController;
+use App\Models\Activity; // Return activity history across every project.
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Route;
 
-//Route::get('/user', function (Request $request) {
+// Route::get('/user', function (Request $request) {
 //    return $request->user();
-//})->middleware('auth:sanctum');
+// })->middleware('auth:sanctum');
 
 Route::apiResource('products', ProductController::class);
-//Route::apiResource('tasks', TaskController::class);
+Route::get('positions', function (): JsonResponse {
+    return response()->json([
+        'Frontend Developer',
+        'Backend Developer',
+        'UI/UX Designer',
+        'QA Engineer',
+        'Product Manager',
+    ]);
+});
+Route::post('notifications/mark-read', [TaskController::class, 'markNotificationsRead']);
+Route::get('tasks/stats', [TaskController::class, 'stats']);
+Route::apiResource('tasks', TaskController::class)->except(['destroy']); // Keep task routes except protected deletion.
+Route::delete('tasks/{task}', [TaskController::class, 'destroy'])->middleware('team.lead'); // Allow only Team Leads to delete tasks.
+Route::apiResource('projects', ProjectController::class)->only(['index', 'store', 'show']); // Register project routes except protected deletion.
+Route::delete('projects/{project}', [ProjectController::class, 'destroy'])->middleware('team.lead'); // Allow only Team Leads to delete projects.
+Route::get('activities', function (): JsonResponse { // Provide a project-independent activity feed.
+    return response()->json(Activity::latest()->get()); // Return activity records from all projects, newest first.
+});
+Route::get('projects/{project}/activities', function (int $project): JsonResponse { // Keep the existing URL while returning the global feed.
+    return response()->json(Activity::latest()->get()); // Ignore project scope so every task change remains visible.
+
+});
+Route::apiResource('users', UserController::class)->except(['destroy']); // Keep user routes except protected deletion.
+Route::delete('users/{user}', [UserController::class, 'destroy'])->middleware('team.lead'); // Allow only Team Leads to delete users.
+Route::post('register', [AuthController::class, 'register']);
+Route::post('login', [AuthController::class, 'login']);

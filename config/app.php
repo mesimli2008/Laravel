@@ -65,7 +65,7 @@ return [
     |
     */
 
-    'timezone' => 'UTC',
+    'timezone' => 'Asia/Baku', // Use Bakı time as the application's default timezone.
 
     /*
     |--------------------------------------------------------------------------

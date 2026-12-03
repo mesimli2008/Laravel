@@ -2,8 +2,9 @@
 
 namespace Database\Seeders;
 
+use App\Models\Project;
+use App\Models\Task;
 use App\Models\User;
-use App\Models\Product;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
@@ -16,11 +17,11 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-         Product::factory(20)->create();
+        if (! User::query()->exists()) {
+            User::factory()->create();
+        }
 
-//        User::factory()->create([
-//            'name' => 'Test User',
-//            'email' => 'test@example.com',
-//        ]);
+        Project::factory(3)->create();
+        Task::factory(20)->create();
     }
 }

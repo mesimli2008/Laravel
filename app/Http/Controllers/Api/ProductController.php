@@ -13,7 +13,8 @@ class ProductController extends Controller
      */
     public function index()
     {
-        $products = Product::select('id','name','price')->paginate(20);
+        $products = Product::select('id', 'name', 'price')->paginate(20);
+
         return response()->json($products);
     }
 
@@ -22,22 +23,27 @@ class ProductController extends Controller
      */
     public function store(Request $request)
     {
-        $product = Product::create([
-            'name' => $request->name,
-            'price' => $request->price,
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'price' => 'required|numeric|min:0',
         ]);
-        return response() ->json([
+        $product = Product::create([
+            'name' => $validated['name'],
+            'price' => $validated['price'],
+        ]);
+
+        return response()->json([
             'message' => 'Mehsul yaradildi',
-            'data' => $product
+            'data' => $product,
         ], 201);
     }
 
     /**
      * Display the specified resource.
      */
-    public function show(string $id)
+    public function show(Product $product)
     {
-        //
+        return response()->json($product);
     }
 
     /**
@@ -46,23 +52,26 @@ class ProductController extends Controller
     public function update(Request $request, Product $product)
     {
         $validated = $request->validate([
-            'name' => 'sometimes|string|max:255',
-            'price' => 'sometimes|integer|min:1',
+            'name' => 'sometimes|required|string|max:255',
+            'price' => 'sometimes|required|numeric|min:0',
         ]);
         $product->update($validated);
 
         return response()->json([
-            'message' => 'Mehsul yaradildi',
-            'data'
-
-        ]);
+            'message' => 'Mehsul yenilendi',
+            'data' => $product,
+        ], 200);
     }
 
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(string $id)
+    public function destroy(Product $product)
     {
-        //
+        $product->delete();
+
+        return response()->json([
+            'message' => 'Mehsul silindi!',
+        ], 200);
     }
 }
