@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AuthenticateWithApiToken;
 use App\Http\Middleware\EnsureIsTeamLead; // Import the Team Lead middleware.
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -14,7 +15,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->alias(['team.lead' => EnsureIsTeamLead::class]); // Register the Team Lead route alias.
+        $middleware->alias([
+            'team.lead' => EnsureIsTeamLead::class,
+            'auth.token' => AuthenticateWithApiToken::class,
+        ]); // Register application route middleware aliases.
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

@@ -7,11 +7,12 @@ use App\Http\Controllers\Api\TaskController;
 use App\Http\Controllers\Api\UserController;
 use App\Models\Activity; // Return activity history across every project.
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-// Route::get('/user', function (Request $request) {
-//    return $request->user();
-// })->middleware('auth:sanctum');
+Route::get('/user', function (Request $request): JsonResponse {
+    return response()->json($request->user());
+})->middleware('auth.token');
 
 Route::apiResource('products', ProductController::class);
 Route::get('positions', function (): JsonResponse {
@@ -38,5 +39,10 @@ Route::get('projects/{project}/activities', function (int $project): JsonRespons
 });
 Route::apiResource('users', UserController::class)->except(['destroy']); // Keep user routes except protected deletion.
 Route::delete('users/{user}', [UserController::class, 'destroy'])->middleware('team.lead'); // Allow only Team Leads to delete users.
-Route::post('register', [AuthController::class, 'register']);
-Route::post('login', [AuthController::class, 'login']);
+Route::middleware('throttle:6,1')->group(function (): void {
+    Route::post('register', [AuthController::class, 'register']);
+    Route::post('login', [AuthController::class, 'login']);
+    Route::post('verify-otp', [AuthController::class, 'verifyOtp']);
+    Route::post('forgot-password', [AuthController::class, 'forgotPassword']);
+    Route::post('reset-password', [AuthController::class, 'resetPassword']);
+});
