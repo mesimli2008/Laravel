@@ -96,6 +96,56 @@ class AuthController extends Controller
         ]);
     }
 
+    public function setPassword(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'token' => ['required', 'string', 'size:64'],
+            'email' => ['required', 'email', 'max:255'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        $user = User::query()->where('email', $validated['email'])->first();
+
+        if ($user === null) {
+            return response()->json(['message' => 'Dəvət linki yanlışdır və ya vaxtı bitib'], 401);
+        }
+
+        $plainTextToken = DB::transaction(function () use ($user, $validated): ?string {
+            $invite = DB::table('invite_tokens')
+                ->where('user_id', $user->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (
+                $invite === null
+                || now()->isAfter($invite->expires_at)
+                || ! hash_equals($invite->token_hash, hash('sha256', $validated['token']))
+            ) {
+                return null;
+            }
+
+            $user->forceFill([
+                'password' => $validated['password'],
+                'email_verified_at' => now(),
+            ])->save();
+
+            DB::table('invite_tokens')->where('user_id', $user->id)->delete();
+            ApiToken::query()->where('user_id', $user->id)->delete();
+
+            return $this->issueToken($user);
+        });
+
+        if ($plainTextToken === null) {
+            return response()->json(['message' => 'Dəvət linki yanlışdır və ya vaxtı bitib'], 401);
+        }
+
+        return response()->json([
+            'token_type' => 'Bearer',
+            'token' => $plainTextToken,
+            'user' => $user->refresh(),
+        ]);
+    }
+
     public function verifyOtp(Request $request): JsonResponse
     {
         $validated = $request->validate([

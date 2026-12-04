@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Project;
-use App\Models\User; // Import User for the deletion permission check.
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -33,10 +32,10 @@ class ProjectController extends Controller
 
     public function destroy(Request $request, Project $project): Response // Enforce Team Lead permission again before deleting.
     {
-        $user = $request->user() ?? User::query()->find($request->header('X-User-Id') ?? $request->input('user_id')); // Resolve the signed-in or supplied user.
+        $user = $request->user();
 
-        if ($user === null || strtolower(trim($user->position ?? '')) !== 'team lead') { // Deny users without the Team Lead role.
-            return response()->json(['message' => 'Silmə əməliyyatı yalnız Team Lead üçün icazəlidir'], 403); // Return the Team Lead-only error.
+        if ($user === null || $user->role !== 'team_lead') {
+            return response()->json(['message' => 'Yalnız Team Lead bu əməliyyatı edə bilər'], 403);
         }
 
         $project->delete();

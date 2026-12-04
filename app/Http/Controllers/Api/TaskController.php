@@ -192,10 +192,10 @@ class TaskController extends Controller
     // Finish updating the task.
     public function destroy(Request $request, int|string $id): JsonResponse // Enforce Team Lead permission before permanently deleting.
     {
-        $user = $request->user() ?? User::query()->find($request->header('X-User-Id') ?? $request->input('user_id')); // Resolve the signed-in or supplied user.
+        $user = $request->user();
 
-        if ($user === null || strtolower(trim($user->position ?? '')) !== 'team lead') { // Deny users without the Team Lead role.
-            return response()->json(['message' => 'Silmə əməliyyatı yalnız Team Lead üçün icazəlidir'], 403); // Return the Team Lead-only error.
+        if ($user === null || $user->role !== 'team_lead') {
+            return response()->json(['message' => 'Yalnız Team Lead bu əməliyyatı edə bilər'], 403);
         }
 
         $task = Task::findOrFail($id); // Load the task or return a not-found response.

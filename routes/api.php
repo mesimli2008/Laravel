@@ -27,9 +27,9 @@ Route::get('positions', function (): JsonResponse {
 Route::post('notifications/mark-read', [TaskController::class, 'markNotificationsRead']);
 Route::get('tasks/stats', [TaskController::class, 'stats']);
 Route::apiResource('tasks', TaskController::class)->except(['destroy']); // Keep task routes except protected deletion.
-Route::delete('tasks/{task}', [TaskController::class, 'destroy'])->middleware('team.lead'); // Allow only Team Leads to delete tasks.
+Route::delete('tasks/{task}', [TaskController::class, 'destroy'])->middleware(['auth.token', 'team.lead']); // Allow only authenticated Team Leads to delete tasks.
 Route::apiResource('projects', ProjectController::class)->only(['index', 'store', 'show']); // Register project routes except protected deletion.
-Route::delete('projects/{project}', [ProjectController::class, 'destroy'])->middleware('team.lead'); // Allow only Team Leads to delete projects.
+Route::delete('projects/{project}', [ProjectController::class, 'destroy'])->middleware(['auth.token', 'team.lead']); // Allow only authenticated Team Leads to delete projects.
 Route::get('activities', function (): JsonResponse { // Provide a project-independent activity feed.
     return response()->json(Activity::latest()->get()); // Return activity records from all projects, newest first.
 });
@@ -37,11 +37,13 @@ Route::get('projects/{project}/activities', function (int $project): JsonRespons
     return response()->json(Activity::latest()->get()); // Ignore project scope so every task change remains visible.
 
 });
-Route::apiResource('users', UserController::class)->except(['destroy']); // Keep user routes except protected deletion.
-Route::delete('users/{user}', [UserController::class, 'destroy'])->middleware('team.lead'); // Allow only Team Leads to delete users.
+Route::apiResource('users', UserController::class)->except(['destroy', 'store']); // Keep user routes except protected creation and deletion.
+Route::post('users', [UserController::class, 'store'])->middleware('auth.token');
+Route::delete('users/{user}', [UserController::class, 'destroy'])->middleware(['auth.token', 'team.lead']); // Allow only authenticated Team Leads to delete users.
 Route::middleware('throttle:6,1')->group(function (): void {
     Route::post('register', [AuthController::class, 'register']);
     Route::post('login', [AuthController::class, 'login']);
+    Route::post('set-password', [AuthController::class, 'setPassword']);
     Route::post('verify-otp', [AuthController::class, 'verifyOtp']);
     Route::post('forgot-password', [AuthController::class, 'forgotPassword']);
     Route::post('reset-password', [AuthController::class, 'resetPassword']);

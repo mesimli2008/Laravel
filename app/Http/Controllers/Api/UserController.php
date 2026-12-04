@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Mail\UserInvitation;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -20,7 +23,7 @@ class UserController extends Controller
         ]);
 
         $users = User::query()
-            ->select(['id', 'name', 'position', 'created_at', 'all_time_tasks']) // Include the persisted lifetime task counter.
+            ->select(['id', 'name', 'position', 'role', 'created_at', 'all_time_tasks']) // Include the user's role in API results.
             ->when($validated['search'] ?? null, function (Builder $query, string $search): void { // Search user names when provided.
                 $query->where('name', 'LIKE', '%'.$search.'%'); // Match the name in the database.
             })
@@ -35,32 +38,53 @@ class UserController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $firstName = $request->input('first_name', $request->input('firstName'));
-        $lastName = $request->input('last_name', $request->input('lastName'));
-        $name = $request->input('name');
+        $validated = $request->validate([
+            'first_name' => ['required', 'string', 'max:127'],
+            'last_name' => ['required', 'string', 'max:127'],
+            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
+            'position' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'role' => ['sometimes', Rule::in(['team_lead', 'employee'])],
+            'password' => ['prohibited'],
+            'password_confirmation' => ['prohibited'],
+        ]);
 
-        if (! is_string($name) || trim($name) === '') {
-            $name = trim(implode(' ', array_filter(
-                [$firstName, $lastName],
-                fn (mixed $part): bool => is_string($part) && trim($part) !== '',
-            )));
+        $role = $validated['role'] ?? 'employee';
+
+        if ($role === 'team_lead' && $request->user()?->role !== 'team_lead') {
+            return response()->json([
+                'message' => 'Yalnız Team Lead yeni Team Lead əlavə edə bilər',
+            ], 403);
         }
 
-        $request->merge(['name' => $name]);
+        $plainTextToken = Str::random(64);
+        $now = now();
 
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['sometimes', 'nullable', 'email', 'max:255', Rule::unique('users', 'email')],
-            'password' => ['sometimes', 'nullable', 'string', 'min:8'],
-            'position' => ['sometimes', 'nullable', 'string', 'max:255'],
+        $user = DB::transaction(function () use ($validated, $role, $plainTextToken, $now): User {
+            $user = User::query()->create([
+                'name' => trim($validated['first_name'].' '.$validated['last_name']),
+                'email' => $validated['email'],
+                'password' => Str::random(64),
+                'position' => $validated['position'] ?? null,
+                'role' => $role,
+            ]);
+
+            DB::table('invite_tokens')->insert([
+                'user_id' => $user->id,
+                'token_hash' => hash('sha256', $plainTextToken),
+                'expires_at' => $now->copy()->addMinutes(60),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            return $user;
+        });
+
+        $setPasswordUrl = rtrim(config('app.frontend_url'), '/').'/set-password?'.http_build_query([
+            'token' => $plainTextToken,
+            'email' => $user->email,
         ]);
 
-        $user = User::query()->create([
-            'name' => $validated['name'],
-            'email' => $validated['email'] ?? Str::uuid().'@example.com',
-            'password' => $validated['password'] ?? 'password123',
-            'position' => $validated['position'] ?? null,
-        ]);
+        Mail::to($user->email)->send(new UserInvitation($user->name, $setPasswordUrl));
 
         return response()->json($user, 201);
     }
@@ -108,10 +132,10 @@ class UserController extends Controller
 
     public function destroy(Request $request, User $user): JsonResponse // Enforce Team Lead permission again before deleting.
     {
-        $requestUser = $request->user() ?? User::query()->find($request->header('X-User-Id') ?? $request->input('user_id')); // Resolve the signed-in or supplied user.
+        $requestUser = $request->user();
 
-        if ($requestUser === null || strtolower(trim($requestUser->position ?? '')) !== 'team lead') { // Deny users without the Team Lead role.
-            return response()->json(['message' => 'Silmə əməliyyatı yalnız Team Lead üçün icazəlidir'], 403); // Return the Team Lead-only error.
+        if ($requestUser === null || $requestUser->role !== 'team_lead') {
+            return response()->json(['message' => 'Yalnız Team Lead bu əməliyyatı edə bilər'], 403);
         }
 
         $user->delete();
