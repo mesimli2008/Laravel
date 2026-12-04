@@ -8,18 +8,18 @@ use App\Mail\RegistrationVerificationCodeMail;
 use App\Models\ApiToken;
 use App\Models\OtpCode;
 use App\Models\User;
+use App\Services\BrevoEmailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class AuthController extends Controller
 {
-    public function register(Request $request): JsonResponse
+    public function register(Request $request, BrevoEmailService $brevoEmailService): JsonResponse
     {
         $request->validate([
             'email' => ['required', 'email', 'max:255'],
@@ -36,7 +36,15 @@ class AuthController extends Controller
 
             $code = $this->createOtp($existingUser, OtpCode::PURPOSE_REGISTRATION);
 
-            Mail::to($existingUser->email)->send(new RegistrationVerificationCodeMail($code));
+            $mailError = $brevoEmailService->sendMailable(
+                $existingUser->email,
+                new RegistrationVerificationCodeMail($code),
+                isHtml: false,
+            );
+
+            if ($mailError !== null) {
+                return response()->json(['message' => $mailError], 502);
+            }
 
             return response()->json([
                 'message' => 'Təsdiq kodu e-poçt ünvanınıza göndərildi.',
@@ -65,7 +73,15 @@ class AuthController extends Controller
 
         $code = $this->createOtp($user, OtpCode::PURPOSE_REGISTRATION);
 
-        Mail::to($user->email)->send(new RegistrationVerificationCodeMail($code));
+        $mailError = $brevoEmailService->sendMailable(
+            $user->email,
+            new RegistrationVerificationCodeMail($code),
+            isHtml: false,
+        );
+
+        if ($mailError !== null) {
+            return response()->json(['message' => $mailError], 502);
+        }
 
         return response()->json([
             'message' => 'Təsdiq kodu e-poçt ünvanınıza göndərildi.',
@@ -199,7 +215,7 @@ class AuthController extends Controller
         ]);
     }
 
-    public function forgotPassword(Request $request): JsonResponse
+    public function forgotPassword(Request $request, BrevoEmailService $brevoEmailService): JsonResponse
     {
         $validated = $request->validate([
             'email' => ['required', 'email'],
@@ -209,7 +225,11 @@ class AuthController extends Controller
         if ($user !== null) {
             $code = $this->createOtp($user, OtpCode::PURPOSE_PASSWORD_RESET);
 
-            Mail::to($user->email)->send(new PasswordResetCodeMail($code));
+            $brevoEmailService->sendMailable(
+                $user->email,
+                new PasswordResetCodeMail($code),
+                isHtml: false,
+            );
         }
 
         return response()->json([

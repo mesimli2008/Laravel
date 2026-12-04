@@ -5,11 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Mail\UserInvitation;
 use App\Models\User;
+use App\Services\BrevoEmailService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -36,7 +36,7 @@ class UserController extends Controller
         return response()->json($users);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, BrevoEmailService $brevoEmailService): JsonResponse
     {
         $validated = $request->validate([
             'first_name' => ['required', 'string', 'max:127'],
@@ -84,7 +84,14 @@ class UserController extends Controller
             'email' => $user->email,
         ]);
 
-        Mail::to($user->email)->send(new UserInvitation($user->name, $setPasswordUrl));
+        $mailError = $brevoEmailService->sendMailable(
+            $user->email,
+            new UserInvitation($user->name, $setPasswordUrl),
+        );
+
+        if ($mailError !== null) {
+            return response()->json(['message' => $mailError], 502);
+        }
 
         return response()->json($user, 201);
     }
