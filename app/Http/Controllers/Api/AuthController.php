@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class AuthController extends Controller
 {
@@ -98,52 +100,63 @@ class AuthController extends Controller
 
     public function setPassword(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'token' => ['required', 'string', 'size:64'],
-            'email' => ['required', 'email', 'max:255'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
-        ]);
+        try {
+            $validated = $request->validate([
+                'token' => ['required', 'string', 'size:64'],
+                'email' => ['required', 'email', 'max:255'],
+                'password' => ['required', 'string', 'min:8', 'confirmed'],
+            ]);
 
-        $user = User::query()->where('email', $validated['email'])->first();
+            $user = User::query()->where('email', $validated['email'])->first();
 
-        if ($user === null) {
-            return response()->json(['message' => 'Dəvət linki yanlışdır və ya vaxtı bitib'], 401);
-        }
-
-        $plainTextToken = DB::transaction(function () use ($user, $validated): ?string {
-            $invite = DB::table('invite_tokens')
-                ->where('user_id', $user->id)
-                ->lockForUpdate()
-                ->first();
-
-            if (
-                $invite === null
-                || now()->isAfter($invite->expires_at)
-                || ! hash_equals($invite->token_hash, hash('sha256', $validated['token']))
-            ) {
-                return null;
+            if ($user === null) {
+                return response()->json(['message' => 'Dəvət linki yanlışdır və ya vaxtı bitib'], 401);
             }
 
-            $user->forceFill([
-                'password' => $validated['password'],
-                'email_verified_at' => now(),
-            ])->save();
+            $plainTextToken = DB::transaction(function () use ($user, $validated): ?string {
+                $invite = DB::table('invite_tokens')
+                    ->where('user_id', $user->id)
+                    ->lockForUpdate()
+                    ->first();
 
-            DB::table('invite_tokens')->where('user_id', $user->id)->delete();
-            ApiToken::query()->where('user_id', $user->id)->delete();
+                if (
+                    $invite === null
+                    || now()->isAfter($invite->expires_at)
+                    || ! hash_equals($invite->token_hash, hash('sha256', $validated['token']))
+                ) {
+                    return null;
+                }
 
-            return $this->issueToken($user);
-        });
+                $user->forceFill([
+                    'password' => $validated['password'],
+                    'email_verified_at' => now(),
+                ])->save();
 
-        if ($plainTextToken === null) {
-            return response()->json(['message' => 'Dəvət linki yanlışdır və ya vaxtı bitib'], 401);
+                DB::table('invite_tokens')->where('user_id', $user->id)->delete();
+                ApiToken::query()->where('user_id', $user->id)->delete();
+
+                return $this->issueToken($user);
+            });
+
+            if ($plainTextToken === null) {
+                return response()->json(['message' => 'Dəvət linki yanlışdır və ya vaxtı bitib'], 401);
+            }
+
+            return response()->json([
+                'token_type' => 'Bearer',
+                'token' => $plainTextToken,
+                'user' => $user->refresh(),
+            ]);
+        } catch (ValidationException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'errors' => $exception->errors(),
+            ], 422);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return response()->json(['message' => $exception->getMessage()], 500);
         }
-
-        return response()->json([
-            'token_type' => 'Bearer',
-            'token' => $plainTextToken,
-            'user' => $user->refresh(),
-        ]);
     }
 
     public function verifyOtp(Request $request): JsonResponse
