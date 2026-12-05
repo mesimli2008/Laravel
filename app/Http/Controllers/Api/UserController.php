@@ -38,6 +38,12 @@ class UserController extends Controller
 
     public function store(Request $request, BrevoEmailService $brevoEmailService): JsonResponse
     {
+        if ($request->user()?->role !== 'team_lead') {
+            return response()->json([
+                'message' => 'Yalnız Team Lead yeni işçi əlavə edə bilər',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'first_name' => ['required', 'string', 'max:127'],
             'last_name' => ['required', 'string', 'max:127'],
@@ -49,12 +55,6 @@ class UserController extends Controller
         ]);
 
         $role = $validated['role'] ?? 'employee';
-
-        if ($role === 'team_lead' && $request->user()?->role !== 'team_lead') {
-            return response()->json([
-                'message' => 'Yalnız Team Lead yeni Team Lead əlavə edə bilər',
-            ], 403);
-        }
 
         $plainTextToken = Str::random(64);
         $now = now();
