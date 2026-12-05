@@ -119,6 +119,7 @@ class TaskController extends Controller
         }
 
         $validated['created_by'] = $user->id;
+        $validated['created_by_name'] = $user->name;
         $task = Task::query()->create($validated); // Persist the new task before updating its owner's lifetime count.
         User::where('id', $task->user_id)->increment('all_time_tasks'); // Count this creation without tying the value to deletion.
         $task->load(['user', 'assignee', 'project', 'creator']); // Load related users after incrementing the owner's task count.

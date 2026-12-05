@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Database\Factories\TaskFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,8 @@ class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
     use HasFactory; // Keep factory support without soft-delete behavior.
+
+    protected $appends = ['creator_name'];
 
     protected $fillable = [
         'title',
@@ -23,6 +26,7 @@ class Task extends Model
         'user_id',
         'project_id',
         'created_by',
+        'created_by_name',
     ];
 
     protected function casts(): array
@@ -53,5 +57,10 @@ class Task extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    protected function creatorName(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->created_by_name ?? $this->creator?->name);
     }
 }

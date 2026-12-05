@@ -14,12 +14,9 @@ class ProjectController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $projects = Project::query();
+        $projects = Project::query()->with('creator');
 
         if ($user->role !== 'team_lead') {
-            $projects->whereHas('tasks', function (Builder $query) use ($user): void {
-                $query->where('user_id', $user->id);
-            });
             $projects->withCount(['tasks' => function (Builder $query) use ($user): void {
                 $query->where('user_id', $user->id);
             }]);
@@ -27,17 +24,23 @@ class ProjectController extends Controller
             $projects->withCount('tasks');
         }
 
-        return response()->json($projects->paginate(20));
+        return response()->json($projects->get());
     }
 
     public function store(Request $request): JsonResponse
     {
+        $user = $request->user();
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
         ]);
 
-        return response()->json(Project::query()->create($validated), 201);
+        $validated['created_by'] = $user->id;
+        $validated['created_by_name'] = $user->name;
+
+        $project = Project::query()->create($validated);
+
+        return response()->json($project->load('creator'), 201);
     }
 
     public function show(Request $request, Project $project): JsonResponse
@@ -45,7 +48,7 @@ class ProjectController extends Controller
         $user = $request->user();
 
         if ($user->role !== 'team_lead') {
-            $project->load(['tasks' => function (Builder $query) use ($user): void {
+            $project->load(['creator', 'tasks' => function (Builder $query) use ($user): void {
                 $query->where('user_id', $user->id);
             }, 'tasks.user']);
 
@@ -56,7 +59,7 @@ class ProjectController extends Controller
             return response()->json($project);
         }
 
-        return response()->json($project->load('tasks.user'));
+        return response()->json($project->load(['creator', 'tasks.user']));
     }
 
     public function destroy(Request $request, Project $project): Response // Enforce Team Lead permission again before deleting.
