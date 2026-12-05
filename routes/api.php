@@ -24,11 +24,11 @@ Route::get('positions', function (): JsonResponse {
         'Product Manager',
     ]);
 });
-Route::post('notifications/mark-read', [TaskController::class, 'markNotificationsRead']);
-Route::get('tasks/stats', [TaskController::class, 'stats']);
-Route::apiResource('tasks', TaskController::class)->except(['destroy']); // Keep task routes except protected deletion.
+Route::post('notifications/mark-read', [TaskController::class, 'markNotificationsRead'])->middleware('auth.token');
+Route::get('tasks/stats', [TaskController::class, 'stats'])->middleware('auth.token');
+Route::apiResource('tasks', TaskController::class)->except(['destroy'])->middleware('auth.token'); // Keep task routes except protected deletion.
 Route::delete('tasks/{task}', [TaskController::class, 'destroy'])->middleware(['auth.token', 'team.lead']); // Allow only authenticated Team Leads to delete tasks.
-Route::apiResource('projects', ProjectController::class)->only(['index', 'store', 'show']); // Register project routes except protected deletion.
+Route::apiResource('projects', ProjectController::class)->only(['index', 'store', 'show'])->middleware('auth.token'); // Register authenticated project routes except protected deletion.
 Route::delete('projects/{project}', [ProjectController::class, 'destroy'])->middleware(['auth.token', 'team.lead']); // Allow only authenticated Team Leads to delete projects.
 Route::get('activities', function (): JsonResponse { // Provide a project-independent activity feed.
     return response()->json(Activity::latest()->get()); // Return activity records from all projects, newest first.

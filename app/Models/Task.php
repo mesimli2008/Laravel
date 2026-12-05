@@ -22,6 +22,7 @@ class Task extends Model
         'is_notification_read',
         'user_id',
         'project_id',
+        'created_by',
     ];
 
     protected function casts(): array
@@ -39,8 +40,18 @@ class Task extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function assignee(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
     }
 }

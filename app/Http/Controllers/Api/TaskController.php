@@ -26,7 +26,12 @@ class TaskController extends Controller
             'user_id' => ['sometimes', 'integer', 'exists:users,id'], // Accept only an existing worker ID.
         ]);
 
-        $query = Task::with(['user', 'project']); // Load task relations with the query.
+        $user = $request->user();
+        $query = Task::with(['user', 'assignee', 'project', 'creator']); // Load task relations with the query.
+
+        if ($user->role !== 'team_lead') {
+            $query->where('user_id', $user->id);
+        }
 
         if (isset($validated['user_id'])) { // Apply the worker filter when provided.
             $query->where('user_id', $request->input('user_id')); // Restrict tasks to the selected worker in MySQL.
@@ -85,6 +90,7 @@ class TaskController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $user = $request->user();
         $this->normalizeTaskValues($request);
 
         $validated = $request->validate([
@@ -92,7 +98,9 @@ class TaskController extends Controller
             'priority' => ['required', 'string', Rule::in(['Low', 'Medium', 'High'])],
             'status' => 'nullable|string|max:50',
             'due_date' => ['required', 'date'],
-            'user_id' => ['required_without_all:user_name,person_name,assignee_name', 'integer', 'exists:users,id'],
+            'user_id' => $user->role === 'team_lead'
+                ? ['required_without_all:user_name,person_name,assignee_name', 'integer', 'exists:users,id']
+                : ['sometimes', 'integer', 'exists:users,id'],
             'user_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'person_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'assignee_name' => ['sometimes', 'nullable', 'string', 'max:255'],
@@ -102,18 +110,31 @@ class TaskController extends Controller
         if (! array_key_exists('status', $validated)) {
             $validated['status'] = 'To Do';
         }
-        $this->assignUserFromName($validated);
 
+        if ($user->role === 'team_lead') {
+            $this->assignUserFromName($validated);
+        } else {
+            unset($validated['user_name'], $validated['person_name'], $validated['assignee_name']);
+            $validated['user_id'] = $user->id;
+        }
+
+        $validated['created_by'] = $user->id;
         $task = Task::query()->create($validated); // Persist the new task before updating its owner's lifetime count.
         User::where('id', $task->user_id)->increment('all_time_tasks'); // Count this creation without tying the value to deletion.
-        $task->load(['user', 'project']); // Load the owner after incrementing so the response has the current count.
+        $task->load(['user', 'assignee', 'project', 'creator']); // Load related users after incrementing the owner's task count.
 
         return response()->json($task, 201);
     }
 
-    public function show(Task $task): JsonResponse
+    public function show(Request $request, Task $task): JsonResponse
     {
-        return response()->json($task->load(['user', 'project']));
+        $user = $request->user();
+
+        if ($user->role !== 'team_lead' && (int) $task->user_id !== (int) $user->id) {
+            abort(404);
+        }
+
+        return response()->json($task->load(['user', 'assignee', 'project', 'creator']));
     }
 
     public function update(Request $request, int|string $id): JsonResponse // Accept the task ID from the API route.
@@ -121,11 +142,11 @@ class TaskController extends Controller
         $task = Task::findOrFail($id); // Load the requested task or return a not found response.
         $oldStatus = strtolower(trim((string) $task->status)); // Normalize the stored status for comparison.
         $newStatus = strtolower(trim((string) $request->input('status'))); // Normalize the submitted status for comparison.
-        $actingUser = User::find($request->header('X-User-Id') ?? $request->input('user_id')); // Resolve the requester for existing update permissions.
-        $activityActor = User::find($request->header('X-User-Id')); // Identify the activity changer only from the X-User-Id header.
+        $actingUser = $request->user();
+        $activityActor = $actingUser;
         $authorName = $actingUser ? $actingUser->name : ($request->input('author') ?? 'İstifadəçi'); // Use the supplied author name when no user record is found.
-        $isTeamLead = $actingUser !== null && strtolower(trim($actingUser->position ?? '')) === 'team lead'; // Check whether the requester is a Team Lead.
-        $isOwner = $actingUser !== null && ((int) $task->user_id === (int) $actingUser->id || ($task->user && strtolower(trim($task->user->name)) === strtolower(trim($actingUser->name)))); // Match ownership by user ID or case-insensitive name.
+        $isTeamLead = $actingUser !== null && $actingUser->role === 'team_lead';
+        $isOwner = $actingUser !== null && (int) $task->user_id === (int) $actingUser->id;
         $rules = [ // Define all fields that a Team Lead may update.
             'title' => ['sometimes', 'required', 'string', 'max:255'], // Validate an optional title.
             'priority' => ['sometimes', 'required', 'string', Rule::in(['Low', 'Medium', 'High'])], // Validate an optional priority.
@@ -186,7 +207,7 @@ class TaskController extends Controller
             ]); // Finish creating the activity record.
         } // Finish handling status changes.
 
-        return response()->json($task->fresh(['user', 'project']), 200); // Return the refreshed task with relations.
+        return response()->json($task->fresh(['user', 'assignee', 'project', 'creator']), 200); // Return the refreshed task with relations.
     } // Finish processing the task update.
 
     // Finish updating the task.
@@ -204,15 +225,35 @@ class TaskController extends Controller
         return response()->json(['message' => 'Deleted'], 200); // Confirm the task was deleted successfully.
     }
 
-    public function stats(): JsonResponse
+    public function stats(Request $request): JsonResponse
     {
+        $user = $request->user();
+        $query = Task::query();
+
+        if ($user->role !== 'team_lead') {
+            $query->where('user_id', $user->id);
+        }
+
+        $total = (clone $query)->count();
+        $completed = (clone $query)->whereIn('status', ['Done', 'done'])->count();
+        $inProgress = (clone $query)->whereIn('status', ['In Progress', 'In progress', 'in-progress'])->count();
+        $pending = (clone $query)->whereIn('status', ['To Do', 'To do', 'todo'])->count();
+        $overdue = (clone $query)
+            ->where('due_date', '<', now())
+            ->whereNotIn('status', ['Done', 'done'])
+            ->count();
+
         return response()->json([
-            'total' => Task::query()->count(), // Count tasks that remain in the database.
-            'completed' => Task::query()->where('status', 'Done')->count(),
-            'overdue' => Task::query()
-                ->where('due_date', '<', now())
-                ->where('status', '!=', 'Done')
-                ->count(),
+            'total' => $total,
+            'completed' => $completed,
+            'in_progress' => $inProgress,
+            'pending' => $pending,
+            'overdue' => $overdue,
+            'total_tasks' => $total,
+            'completed_tasks' => $completed,
+            'in_progress_tasks' => $inProgress,
+            'pending_tasks' => $pending,
+            'overdue_tasks' => $overdue,
         ]);
     }
 
@@ -222,8 +263,11 @@ class TaskController extends Controller
             'user_id' => ['required', 'integer', 'exists:users,id'],
         ]);
 
+        $user = $request->user();
+        $userId = $user->role === 'team_lead' ? $validated['user_id'] : $user->id;
+
         $updatedCount = Task::query()
-            ->where('user_id', $validated['user_id'])
+            ->where('user_id', $userId)
             ->update(['is_notification_read' => true]);
 
         return response()->json(['updated_count' => $updatedCount]);
