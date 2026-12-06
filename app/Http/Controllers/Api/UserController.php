@@ -45,6 +45,17 @@ class UserController extends Controller
             ], 403);
         }
 
+        $email = strtolower(trim((string) $request->input('email')));
+        $request->merge(['email' => $email]);
+
+        $request->validate([
+            'email' => ['required', 'email', 'max:255'],
+        ]);
+
+        if (User::query()->whereRaw('LOWER(email) = ?', [$email])->exists()) {
+            return response()->json(['message' => 'This email is already registered.'], 422);
+        }
+
         $validated = $request->validate([
             'first_name' => ['required', 'string', 'max:127'],
             'last_name' => ['required', 'string', 'max:127'],
@@ -53,6 +64,8 @@ class UserController extends Controller
             'role' => ['sometimes', Rule::in(['team_lead', 'employee'])],
             'password' => ['prohibited'],
             'password_confirmation' => ['prohibited'],
+        ], [
+            'email.unique' => 'This email is already registered.',
         ]);
 
         $role = $validated['role'] ?? 'employee';

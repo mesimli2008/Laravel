@@ -22,17 +22,18 @@ class AuthController extends Controller
 {
     public function register(Request $request, BrevoEmailService $brevoEmailService): JsonResponse
     {
+        $email = strtolower(trim((string) $request->input('email')));
+        $request->merge(['email' => $email]);
+
         $request->validate([
             'email' => ['required', 'email', 'max:255'],
         ]);
 
-        $existingUser = User::query()->where('email', $request->input('email'))->first();
+        $existingUser = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
 
         if ($existingUser !== null) {
             if ($existingUser->email_verified_at !== null) {
-                $request->validate([
-                    'email' => ['unique:users,email'],
-                ]);
+                return response()->json(['message' => 'This email is already registered.'], 422);
             }
 
             $code = $this->createOtp($existingUser, OtpCode::PURPOSE_REGISTRATION);
@@ -58,6 +59,8 @@ class AuthController extends Controller
             'email' => ['required', 'email', 'unique:users,email'],
             'password' => ['required', 'string', 'min:4'],
             'position' => ['nullable', 'string', 'max:255'],
+        ], [
+            'email.unique' => 'This email is already registered.',
         ]);
 
         $position = match (true) {
