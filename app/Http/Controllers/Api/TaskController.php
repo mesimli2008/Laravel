@@ -115,7 +115,7 @@ class TaskController extends Controller
             $this->assignUserFromName($validated);
         } else {
             unset($validated['user_name'], $validated['person_name'], $validated['assignee_name']);
-            $validated['user_id'] = $user->id;
+            $validated['user_id'] = $validated['user_id'] ?? $user->id;
         }
 
         $validated['created_by'] = $user->id;

@@ -33,10 +33,16 @@ Route::delete('projects/{project}', [ProjectController::class, 'destroy'])->midd
 Route::get('activities', function (): JsonResponse { // Provide a project-independent activity feed.
     return response()->json(Activity::latest()->get()); // Return activity records from all projects, newest first.
 });
-Route::get('projects/{project}/activities', function (int $project): JsonResponse { // Keep the existing URL while returning the global feed.
-    return response()->json(Activity::latest()->get()); // Ignore project scope so every task change remains visible.
+Route::get('projects/{project}/activities', function (Request $request, int $project): JsonResponse { // Keep the existing URL while returning the activity feed.
+    $user = $request->user(); // Read the authenticated user's role and identity.
+    $activities = Activity::query()->latest(); // Keep activity records newest first.
 
-});
+    if ($user->role !== 'team_lead') { // Limit regular workers to their assigned tasks' activity.
+        $activities->where('user_id', $user->id); // Activity user_id stores the task's assignee.
+    }
+
+    return response()->json($activities->get()); // Return all activities for leads, or the worker's own.
+})->middleware('auth.token');
 Route::apiResource('users', UserController::class)->except(['destroy', 'store']); // Keep user routes except protected creation and deletion.
 Route::post('users', [UserController::class, 'store'])->middleware('auth.token');
 Route::delete('users/{user}', [UserController::class, 'destroy'])->middleware(['auth.token', 'team.lead']); // Allow only authenticated Team Leads to delete users.
