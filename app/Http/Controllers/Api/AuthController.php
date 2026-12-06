@@ -14,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -120,7 +121,7 @@ class AuthController extends Controller
             $validated = $request->validate([
                 'token' => ['required', 'string', 'size:64'],
                 'email' => ['required', 'email', 'max:255'],
-                'password' => ['required', 'string', 'min:8', 'confirmed'],
+                'password' => ['required', 'confirmed', Password::min(8)->mixedCase()->numbers()],
             ]);
 
             $user = User::query()->where('email', $validated['email'])->first();
