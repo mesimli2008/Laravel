@@ -150,10 +150,6 @@ class UserController extends Controller
             return response()->json(['message' => 'İstifadəçi öz hesabını silə bilməz'], 403);
         }
 
-        if ($user->role === 'team_lead' && User::query()->where('role', 'team_lead')->count() === 1) {
-            return response()->json(['message' => 'Sistemdə ən azı bir Team Lead qalmalıdır'], 403);
-        }
-
         $validated = $request->validate([
             'task_assignments' => ['sometimes', 'array'],
             'task_assignments.*.task_id' => ['required', 'integer', 'distinct'],
