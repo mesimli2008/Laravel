@@ -28,8 +28,9 @@ class TaskController extends Controller
 
         $user = $request->user();
         $query = Task::with(['user', 'assignee', 'project', 'creator']); // Load task relations with the query.
+        $isTeamLead = $user->isTeamLead();
 
-        if ($user->role !== 'team_lead') {
+        if (! $isTeamLead) {
             $query->where('user_id', $user->id);
         }
 
@@ -98,7 +99,7 @@ class TaskController extends Controller
             'priority' => ['required', 'string', Rule::in(['Low', 'Medium', 'High'])],
             'status' => 'nullable|string|max:50',
             'due_date' => ['required', 'date'],
-            'user_id' => $user->role === 'team_lead'
+            'user_id' => $user->isTeamLead()
                 ? ['required_without_all:user_name,person_name,assignee_name', 'integer', 'exists:users,id']
                 : ['sometimes', 'integer', 'exists:users,id'],
             'user_name' => ['sometimes', 'nullable', 'string', 'max:255'],
@@ -111,7 +112,7 @@ class TaskController extends Controller
             $validated['status'] = 'To Do';
         }
 
-        if ($user->role === 'team_lead') {
+        if ($user->isTeamLead()) {
             $this->assignUserFromName($validated);
         } else {
             unset($validated['user_name'], $validated['person_name'], $validated['assignee_name']);
@@ -131,7 +132,7 @@ class TaskController extends Controller
     {
         $user = $request->user();
 
-        if ($user->role !== 'team_lead' && (int) $task->user_id !== (int) $user->id) {
+        if (! $user->isTeamLead() && (int) $task->user_id !== (int) $user->id) {
             abort(404);
         }
 
@@ -146,7 +147,7 @@ class TaskController extends Controller
         $actingUser = $request->user();
         $activityActor = $actingUser;
         $authorName = $actingUser ? $actingUser->name : ($request->input('author') ?? 'İstifadəçi'); // Use the supplied author name when no user record is found.
-        $isTeamLead = $actingUser !== null && $actingUser->role === 'team_lead';
+        $isTeamLead = $actingUser !== null && $actingUser->isTeamLead();
         $isOwner = $actingUser !== null && (int) $task->user_id === (int) $actingUser->id;
         $rules = [ // Define all fields that a Team Lead may update.
             'title' => ['sometimes', 'required', 'string', 'max:255'], // Validate an optional title.
@@ -216,7 +217,7 @@ class TaskController extends Controller
     {
         $user = $request->user();
 
-        if ($user === null || $user->role !== 'team_lead') {
+        if ($user === null || ! $user->isTeamLead()) {
             return response()->json(['message' => 'Yalnız Team Lead bu əməliyyatı edə bilər'], 403);
         }
 
@@ -231,7 +232,7 @@ class TaskController extends Controller
         $user = $request->user();
         $query = Task::query();
 
-        if ($user->role !== 'team_lead') {
+        if (! $user->isTeamLead()) {
             $query->where('user_id', $user->id);
         }
 
@@ -265,7 +266,7 @@ class TaskController extends Controller
         ]);
 
         $user = $request->user();
-        $userId = $user->role === 'team_lead' ? $validated['user_id'] : $user->id;
+        $userId = $user->isTeamLead() ? $validated['user_id'] : $user->id;
 
         $updatedCount = Task::query()
             ->where('user_id', $userId)

@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Throwable;
 
 class UserController extends Controller
 {
@@ -40,7 +41,7 @@ class UserController extends Controller
 
     public function store(Request $request, BrevoEmailService $brevoEmailService): JsonResponse
     {
-        if ($request->user()?->role !== 'team_lead') {
+        if (! $request->user()?->isTeamLead()) {
             return response()->json([
                 'message' => 'Yalnız Team Lead yeni işçi əlavə edə bilər',
             ], 403);
@@ -100,13 +101,13 @@ class UserController extends Controller
             'email' => $user->email,
         ]);
 
-        $mailError = $brevoEmailService->sendMailable(
-            $user->email,
-            new UserInvitation($user->name, $setPasswordUrl),
-        );
-
-        if ($mailError !== null) {
-            return response()->json(['message' => $mailError], 502);
+        try {
+            $brevoEmailService->sendMailable(
+                $user->email,
+                new UserInvitation($user->name, $setPasswordUrl),
+            );
+        } catch (Throwable $exception) {
+            report($exception);
         }
 
         return response()->json($user, 201);
@@ -157,7 +158,7 @@ class UserController extends Controller
     {
         $requestUser = $request->user();
 
-        if ($requestUser === null || $requestUser->role !== 'team_lead') {
+        if ($requestUser === null || ! $requestUser->isTeamLead()) {
             return response()->json(['message' => 'Yalnız Team Lead bu əməliyyatı edə bilər'], 403);
         }
 

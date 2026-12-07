@@ -15,8 +15,9 @@ class ProjectController extends Controller
     {
         $user = $request->user();
         $projects = Project::query()->with('creator');
+        $isTeamLead = $user->isTeamLead();
 
-        if ($user->role !== 'team_lead') {
+        if (! $isTeamLead) {
             $projects->withCount(['tasks' => function (Builder $query) use ($user): void {
                 $query->where('user_id', $user->id);
             }]);
@@ -30,6 +31,11 @@ class ProjectController extends Controller
     public function store(Request $request): JsonResponse
     {
         $user = $request->user();
+
+        if (! $user->isTeamLead()) {
+            return response()->json(['message' => 'Yalnız Team Lead bu əməliyyatı edə bilər'], 403);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
@@ -47,7 +53,7 @@ class ProjectController extends Controller
     {
         $user = $request->user();
 
-        if ($user->role !== 'team_lead') {
+        if (! $user->isTeamLead()) {
             $project->load(['creator', 'tasks' => function (Builder $query) use ($user): void {
                 $query->where('user_id', $user->id);
             }, 'tasks.user']);
@@ -66,7 +72,7 @@ class ProjectController extends Controller
     {
         $user = $request->user();
 
-        if ($user === null || $user->role !== 'team_lead') {
+        if ($user === null || ! $user->isTeamLead()) {
             return response()->json(['message' => 'Yalnız Team Lead bu əməliyyatı edə bilər'], 403);
         }
 

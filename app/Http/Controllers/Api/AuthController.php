@@ -73,6 +73,7 @@ class AuthController extends Controller
             ...$validated,
             'position' => $position,
             'password' => Hash::make($validated['password']),
+            'email_verified_at' => now(),
         ]);
 
         $code = $this->createOtp($user, OtpCode::PURPOSE_REGISTRATION);

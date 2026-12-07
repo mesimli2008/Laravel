@@ -21,23 +21,27 @@ class BrevoEmailService
         }
 
         $contentKey = $isHtml ? 'htmlContent' : 'textContent';
+        $request = Http::connectTimeout(5)
+            ->timeout(15)
+            ->acceptJson()
+            ->withHeaders(['api-key' => $apiKey]);
+
+        if (app()->environment('local')) {
+            $request->withoutVerifying();
+        }
 
         try {
-            $response = Http::connectTimeout(5)
-                ->timeout(15)
-                ->acceptJson()
-                ->withHeaders(['api-key' => $apiKey])
-                ->post('https://api.brevo.com/v3/smtp/email', [
-                    'sender' => [
-                        'name' => 'Zendo',
-                        'email' => 'mesimlitunar2008@gmail.com',
-                    ],
-                    'to' => [
-                        ['email' => $recipientEmail],
-                    ],
-                    'subject' => $mailable->envelope()->subject,
-                    $contentKey => $mailable->render(),
-                ]);
+            $response = $request->post('https://api.brevo.com/v3/smtp/email', [
+                'sender' => [
+                    'name' => 'Zendo',
+                    'email' => 'mesimlitunar2008@gmail.com',
+                ],
+                'to' => [
+                    ['email' => $recipientEmail],
+                ],
+                'subject' => $mailable->envelope()->subject,
+                $contentKey => $mailable->render(),
+            ]);
         } catch (ConnectionException $exception) {
             Log::error('Brevo email delivery failed', ['message' => $exception->getMessage()]);
 

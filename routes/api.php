@@ -37,7 +37,7 @@ Route::get('projects/{project}/activities', function (Request $request, int $pro
     $user = $request->user(); // Read the authenticated user's role and identity.
     $activities = Activity::query()->latest(); // Keep activity records newest first.
 
-    if ($user->role !== 'team_lead') { // Limit regular workers to their assigned tasks' activity.
+    if (! $user->isTeamLead()) { // Limit regular workers to their assigned tasks' activity.
         $activities->where('user_id', $user->id); // Activity user_id stores the task's assignee.
     }
 

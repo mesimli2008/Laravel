@@ -12,7 +12,7 @@ class EnsureIsTeamLead
     {
         $user = $request->user();
 
-        if ($user === null || $user->role !== 'team_lead') {
+        if ($user === null || ! $user->isTeamLead()) {
             return response()->json(['message' => 'Yalnız Team Lead bu əməliyyatı edə bilər'], 403);
         }
 
