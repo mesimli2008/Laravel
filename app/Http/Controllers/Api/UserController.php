@@ -24,6 +24,7 @@ class UserController extends Controller
         ]);
 
         $users = User::query()
+            ->whereNotNull('email_verified_at')
             ->select(['id', 'name', 'position', 'role', 'created_at', 'all_time_tasks']) // Include the user's role in API results.
             ->when($validated['search'] ?? null, function (Builder $query, string $search): void { // Search user names when provided.
                 $query->where('name', 'LIKE', '%'.$search.'%'); // Match the name in the database.
@@ -80,6 +81,7 @@ class UserController extends Controller
                 'password' => Str::random(64),
                 'position' => $validated['position'] ?? null,
                 'role' => $role,
+                'email_verified_at' => null,
             ]);
 
             DB::table('invite_tokens')->insert([
