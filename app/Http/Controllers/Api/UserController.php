@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Mail\UserInvitation;
+use App\Models\Invitation;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\BrevoEmailService;
@@ -61,7 +62,7 @@ class UserController extends Controller
         $validated = $request->validate([
             'first_name' => ['required', 'string', 'max:127'],
             'last_name' => ['required', 'string', 'max:127'],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
+            'email' => ['required', 'email', 'max:255'],
             'position' => ['sometimes', 'nullable', 'string', 'max:255'],
             'role' => ['sometimes', Rule::in(['team_lead', 'employee'])],
             'password' => ['prohibited'],
@@ -72,45 +73,47 @@ class UserController extends Controller
 
         $role = $validated['role'] ?? 'employee';
 
+        $name = trim($validated['first_name'].' '.$validated['last_name']);
         $plainTextToken = Str::random(64);
-        $now = now('UTC');
-
-        $user = DB::transaction(function () use ($validated, $role, $plainTextToken, $now): User {
-            $user = User::query()->create([
-                'name' => trim($validated['first_name'].' '.$validated['last_name']),
-                'email' => $validated['email'],
-                'password' => Str::random(64),
+        $invitation = Invitation::query()->updateOrCreate(
+            ['email' => $email],
+            [
+                'name' => $name,
                 'position' => $validated['position'] ?? null,
                 'role' => $role,
-                'email_verified_at' => null,
-            ]);
-
-            DB::table('invite_tokens')->insert([
-                'user_id' => $user->id,
-                'token_hash' => hash('sha256', $plainTextToken),
-                'expires_at' => $now->copy()->addHours(24),
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
-
-            return $user;
-        });
+                'token' => hash('sha256', $plainTextToken),
+                'expires_at' => now('UTC')->addHours(24),
+            ],
+        );
 
         $setPasswordUrl = rtrim(config('app.frontend_url'), '/').'/set-password?'.http_build_query([
             'token' => $plainTextToken,
-            'email' => $user->email,
+            'email' => $email,
         ]);
 
         try {
-            $brevoEmailService->sendMailable(
-                $user->email,
-                new UserInvitation($user->name, $setPasswordUrl),
+            $mailError = $brevoEmailService->sendMailable(
+                $email,
+                new UserInvitation($name, $setPasswordUrl),
             );
+
+            if ($mailError !== null) {
+                $invitation->delete();
+
+                return response()->json(['message' => $mailError], 502);
+            }
         } catch (Throwable $exception) {
             report($exception);
+
+            $invitation->delete();
+
+            return response()->json(['message' => $exception->getMessage()], 502);
         }
 
-        return response()->json($user, 201);
+        return response()->json([
+            'message' => 'Invitation sent successfully.',
+            'email' => $email,
+        ], 201);
     }
 
     public function show(User $user): JsonResponse
@@ -160,6 +163,10 @@ class UserController extends Controller
 
         if ($requestUser === null || ! $requestUser->isTeamLead()) {
             return response()->json(['message' => 'Yalnız Team Lead bu əməliyyatı edə bilər'], 403);
+        }
+
+        if ($user->isTeamLead()) {
+            return response()->json(['message' => 'Team Lead istifadəçisini silmək olmaz'], 403);
         }
 
         if ((int) auth()->id() === (int) $user->id) {

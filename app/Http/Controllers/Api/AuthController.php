@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Mail\PasswordResetCodeMail;
 use App\Mail\RegistrationVerificationCodeMail;
 use App\Models\ApiToken;
+use App\Models\Invitation;
 use App\Models\OtpCode;
 use App\Models\User;
 use App\Services\BrevoEmailService;
@@ -108,7 +109,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'E-poçt və ya şifrə yanlışdır'], 401);
         }
 
-        if ($validated['email'] === 'mesimlitunar2008@gmail.com' && $user->position !== 'Team Lead') {
+        if ($validated['email'] === 'mesimlitunar2008@gmail.com' && ! $user->isTeamLead()) {
             $user->position = 'Team Lead';
             $user->save();
         }
@@ -129,33 +130,30 @@ class AuthController extends Controller
                 'password' => ['required', 'confirmed', Password::min(8)->mixedCase()->numbers()],
             ]);
 
-            $user = User::query()->where('email', $validated['email'])->first();
-
-            if ($user === null) {
-                return response()->json(['message' => 'Dəvət linki yanlışdır və ya vaxtı bitib'], 401);
-            }
-
-            $plainTextToken = DB::transaction(function () use ($user, $validated): ?string {
-                $invite = DB::table('invite_tokens')
-                    ->where('user_id', $user->id)
+            $plainTextToken = DB::transaction(function () use ($validated): ?string {
+                $invite = Invitation::query()
+                    ->where('email', strtolower(trim($validated['email'])))
                     ->lockForUpdate()
                     ->first();
 
                 if (
                     $invite === null
                     || Carbon::parse($invite->expires_at, 'UTC')->isPast()
-                    || ! hash_equals($invite->token_hash, hash('sha256', $validated['token']))
+                    || ! hash_equals($invite->token, hash('sha256', $validated['token']))
                 ) {
                     return null;
                 }
 
-                $user->forceFill([
+                $user = User::query()->create([
+                    'name' => $invite->name,
+                    'email' => $invite->email,
+                    'position' => $invite->position,
+                    'role' => $invite->role,
                     'password' => $validated['password'],
                     'email_verified_at' => now(),
-                ])->save();
+                ]);
 
-                DB::table('invite_tokens')->where('user_id', $user->id)->delete();
-                ApiToken::query()->where('user_id', $user->id)->delete();
+                $invite->delete();
 
                 return $this->issueToken($user);
             });
@@ -167,7 +165,7 @@ class AuthController extends Controller
             return response()->json([
                 'token_type' => 'Bearer',
                 'token' => $plainTextToken,
-                'user' => $user->refresh(),
+                'user' => User::query()->where('email', strtolower(trim($validated['email'])))->firstOrFail(),
             ]);
         } catch (ValidationException $exception) {
             return response()->json([

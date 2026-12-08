@@ -19,10 +19,10 @@ class User extends Authenticatable
 
     public function isTeamLead(): bool
     {
-        $role = strtolower(str_replace('_', ' ', trim((string) $this->role)));
+        $role = strtolower(trim((string) $this->role));
         $position = strtolower(trim((string) $this->position));
 
-        return $role === 'team lead' || $position === 'team lead';
+        return $role === 'team lead' || $role === 'team_lead' || $position === 'team lead';
     }
 
     /**
