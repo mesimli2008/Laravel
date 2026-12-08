@@ -173,45 +173,49 @@ class UserController extends Controller
             return response()->json(['message' => 'İstifadəçi öz hesabını silə bilməz'], 403);
         }
 
+        $activeTaskIds = Task::query()
+            ->where('user_id', $user->id)
+            ->whereNull('deleted_at')
+            ->pluck('id');
+
         $validated = $request->validate([
-            'task_assignments' => ['sometimes', 'array'],
+            'task_assignments' => [$activeTaskIds->isEmpty() ? 'sometimes' : 'required', 'array'],
             'task_assignments.*.task_id' => ['required', 'integer', 'distinct'],
-            'task_assignments.*.new_user_id' => ['required', 'integer', Rule::notIn([$user->id])],
+            'task_assignments.*.new_user_id' => ['required', 'integer', 'exists:users,id', Rule::notIn([$user->id])],
+        ], [
+            'task_assignments.required' => 'Bütün tapşırıqlar aktiv işçilərə təyin edilməlidir',
+            'task_assignments.*.new_user_id.required' => 'Bütün tapşırıqlar aktiv işçilərə təyin edilməlidir',
+            'task_assignments.*.new_user_id.exists' => 'Bütün tapşırıqlar aktiv işçilərə təyin edilməlidir',
+            'task_assignments.*.new_user_id.not_in' => 'Bütün tapşırıqlar aktiv işçilərə təyin edilməlidir',
         ]);
 
         $taskAssignments = collect($validated['task_assignments'] ?? []);
-        $assignments = $taskAssignments->groupBy('new_user_id');
-        $taskIds = $taskAssignments->pluck('task_id');
-        $newUserIds = $assignments->keys();
+        $taskIds = $taskAssignments->pluck('task_id')->map(fn (mixed $taskId): int => (int) $taskId);
 
-        if ($taskIds->isNotEmpty()) {
-            $ownedTaskCount = Task::query()
-                ->where('user_id', $user->id)
-                ->whereIn('id', $taskIds)
-                ->count();
-
-            if ($ownedTaskCount !== $taskIds->count()) {
-                return response()->json(['message' => 'Tapşırıq bölgüsü silinən işçiyə aid tapşırıqlardan ibarət olmalıdır'], 422);
-            }
+        if ($activeTaskIds->sort()->values()->all() !== $taskIds->sort()->values()->all()) {
+            return response()->json([
+                'message' => 'Bütün tapşırıqlar aktiv işçilərə təyin edilməlidir',
+                'errors' => ['task_assignments' => ['Bütün tapşırıqlar aktiv işçilərə təyin edilməlidir']],
+            ], 422);
         }
 
-        if (User::query()->whereIn('id', $newUserIds)->count() !== $newUserIds->count()) {
-            return response()->json(['message' => 'Yeni işçi siyahısında mövcud olmayan istifadəçi var'], 422);
+        $newUserIds = $taskAssignments->pluck('new_user_id')->unique();
+
+        if (User::query()->whereIn('id', $newUserIds)->whereNull('email_verified_at')->exists()) {
+            return response()->json([
+                'message' => 'Bütün tapşırıqlar aktiv işçilərə təyin edilməlidir',
+                'errors' => ['task_assignments' => ['Bütün tapşırıqlar aktiv işçilərə təyin edilməlidir']],
+            ], 422);
         }
 
-        DB::transaction(function () use ($assignments, $requestUser, $user): void {
-            foreach ($assignments as $newUserId => $taskAssignments) {
-                $taskIds = $taskAssignments->pluck('task_id');
-
+        DB::transaction(function () use ($taskAssignments, $user): void {
+            foreach ($taskAssignments as $assignment) {
                 Task::query()
                     ->where('user_id', $user->id)
-                    ->whereIn('id', $taskIds)
-                    ->update(['user_id' => $newUserId]);
+                    ->where('id', $assignment['task_id'])
+                    ->whereNull('deleted_at')
+                    ->update(['user_id' => $assignment['new_user_id']]);
             }
-
-            Task::query()
-                ->where('user_id', $user->id)
-                ->update(['user_id' => $requestUser->id]);
 
             $user->delete();
         });
