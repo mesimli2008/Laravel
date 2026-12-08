@@ -73,7 +73,7 @@ class UserController extends Controller
         $role = $validated['role'] ?? 'employee';
 
         $plainTextToken = Str::random(64);
-        $now = now();
+        $now = now('UTC');
 
         $user = DB::transaction(function () use ($validated, $role, $plainTextToken, $now): User {
             $user = User::query()->create([
@@ -88,7 +88,7 @@ class UserController extends Controller
             DB::table('invite_tokens')->insert([
                 'user_id' => $user->id,
                 'token_hash' => hash('sha256', $plainTextToken),
-                'expires_at' => $now->copy()->addMinutes(60),
+                'expires_at' => $now->copy()->addHours(24),
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);

@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\BrevoEmailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -142,7 +143,7 @@ class AuthController extends Controller
 
                 if (
                     $invite === null
-                    || now()->isAfter($invite->expires_at)
+                    || Carbon::parse($invite->expires_at, 'UTC')->isPast()
                     || ! hash_equals($invite->token_hash, hash('sha256', $validated['token']))
                 ) {
                     return null;
