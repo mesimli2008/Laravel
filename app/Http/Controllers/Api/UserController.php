@@ -11,7 +11,9 @@ use App\Services\BrevoEmailService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Throwable;
@@ -26,7 +28,11 @@ class UserController extends Controller
         ]);
 
         $users = User::query()
-            ->whereNotNull('email_verified_at')
+            ->where(function (Builder $query): void {
+                $query->whereNotNull('email_verified_at')
+                    ->orWhereRaw('LOWER(role) IN (?, ?)', ['team_lead', 'team lead'])
+                    ->orWhereRaw('LOWER(position) = ?', ['team lead']);
+            })
             ->select(['id', 'name', 'position', 'role', 'created_at', 'all_time_tasks']) // Include the user's role in API results.
             ->when($validated['search'] ?? null, function (Builder $query, string $search): void { // Search user names when provided.
                 $query->where('name', 'LIKE', '%'.$search.'%'); // Match the name in the database.
@@ -46,6 +52,24 @@ class UserController extends Controller
             return response()->json([
                 'message' => 'Yalnız Team Lead yeni işçi əlavə edə bilər',
             ], 403);
+        }
+
+        if (! Schema::hasTable('invitations')) {
+            try {
+                $migrationExitCode = Artisan::call('migrate', ['--force' => true]);
+            } catch (Throwable $exception) {
+                report($exception);
+
+                return response()->json([
+                    'message' => 'Invitation storage is unavailable. Please try again later.',
+                ], 503);
+            }
+
+            if ($migrationExitCode !== 0 || ! Schema::hasTable('invitations')) {
+                return response()->json([
+                    'message' => 'Invitation storage is unavailable. Please try again later.',
+                ], 503);
+            }
         }
 
         $email = strtolower(trim((string) $request->input('email')));
@@ -162,15 +186,15 @@ class UserController extends Controller
         $requestUser = $request->user();
 
         if ($requestUser === null || ! $requestUser->isTeamLead()) {
-            return response()->json(['message' => 'Yalnız Team Lead bu əməliyyatı edə bilər'], 403);
+            return response()->json(['message' => 'Öz hesabınızı silə bilməzsiniz'], 403);
         }
 
         if ($user->isTeamLead()) {
-            return response()->json(['message' => 'Team Lead istifadəçisini silmək olmaz'], 403);
+            return response()->json(['message' => 'Öz hesabınızı silə bilməzsiniz'], 403);
         }
 
         if ((int) auth()->id() === (int) $user->id) {
-            return response()->json(['message' => 'İstifadəçi öz hesabını silə bilməz'], 403);
+            return response()->json(['message' => 'Öz hesabınızı silə bilməzsiniz'], 403);
         }
 
         $activeTaskIds = Task::query()
