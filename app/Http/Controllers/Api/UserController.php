@@ -181,19 +181,9 @@ class UserController extends Controller
         return response()->json($user->refresh());
     }
 
-    public function destroy(Request $request, User $user): JsonResponse // Enforce Team Lead permission again before deleting.
+    public function destroy(Request $request, User $user): JsonResponse
     {
-        $requestUser = $request->user();
-
-        if ($requestUser === null || ! $requestUser->isTeamLead()) {
-            return response()->json(['message' => 'Öz hesabınızı silə bilməzsiniz'], 403);
-        }
-
-        if ($user->isTeamLead()) {
-            return response()->json(['message' => 'Öz hesabınızı silə bilməzsiniz'], 403);
-        }
-
-        if ((int) auth()->id() === (int) $user->id) {
+        if ((int) $user->id === (int) auth()->id()) {
             return response()->json(['message' => 'Öz hesabınızı silə bilməzsiniz'], 403);
         }
 
